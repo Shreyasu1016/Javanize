@@ -1,0 +1,24 @@
+# Render Blueprint - https://render.com/docs/blueprint-spec
+# Deploy with: Dashboard -> New -> Blueprint -> connect the repository.
+# Render injects PORT automatically; the app reads it via server.port=${PORT:8080}.
+services:
+  - type: web
+    name: java-modernizer
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: JAVA_OPTS
+        value: -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError
+      - key: APP_RATE_LIMIT_ENABLED
+        value: "true"
+      - key: APP_RATE_LIMIT_CAPACITY
+        value: "30"
+      - key: APP_RATE_LIMIT_WINDOW_SECONDS
+        value: "60"
+      - key: APP_RATE_LIMIT_TRUST_FORWARDED_HEADERS
+        value: "true"

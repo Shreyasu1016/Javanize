@@ -1,0 +1,39 @@
+[Unit]
+Description=Java Modernizer - deterministic Java 8 to 25 refactoring service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=javamodernizer
+Group=javamodernizer
+WorkingDirectory=/opt/java-modernizer
+
+# Optional overrides, e.g. PORT=9090 or APP_RATE_LIMIT_CAPACITY=60
+EnvironmentFile=-/etc/java-modernizer.env
+
+Environment="PORT=8080"
+Environment="JAVA_OPTS=-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+
+ExecStart=/usr/bin/java $JAVA_OPTS -jar /opt/java-modernizer/java-modernizer.jar
+
+Restart=on-failure
+RestartSec=5
+SuccessExitStatus=143
+TimeoutStopSec=20
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

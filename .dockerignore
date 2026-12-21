@@ -1,0 +1,19 @@
+# Build output
+target/
+
+# Version control and CI
+.git/
+.github/
+
+# Local tooling
+.idea/
+.vscode/
+*.iml
+*.log
+
+# Deployment and documentation files that are not needed inside the image
+README.md
+docker-compose.yml
+render.yaml
+fly.toml
+deploy/

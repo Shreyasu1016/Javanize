@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Java Modernizer: deterministic, AST-based refactoring of Java 8 code to Java 25. Runs entirely on your server with no AI and no external APIs.">
+    <title>Java Modernizer — deterministic Java 8 → 25 refactoring</title>
+    <link rel="icon" type="image/svg+xml" th:href="@{/favicon.svg}">
+    <link rel="stylesheet" th:href="@{/webjars/codemirror/5.62.2/lib/codemirror.css}">
+    <link rel="stylesheet" th:href="@{/webjars/codemirror/5.62.2/theme/eclipse.css}">
+    <link rel="stylesheet" th:href="@{/webjars/codemirror/5.62.2/theme/darcula.css}">
+    <link rel="stylesheet" th:href="@{/webjars/codemirror/5.62.2/addon/dialog/dialog.css}">
+    <link rel="stylesheet" th:href="@{/css/app.css(v=1.2.0)}">
+    <script>
+        // Apply the saved theme before first paint so the page never flashes the wrong colours.
+        (function () {
+            try {
+                var saved = localStorage.getItem("jm-theme");
+                var theme = saved === "dark" || saved === "light"
+                    ? saved
+                    : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+                document.documentElement.setAttribute("data-theme", theme);
+            } catch (e) {
+                document.documentElement.setAttribute("data-theme", "light");
+            }
+        })();
+    </script>
+</head>
+<body>
+<a class="skip-link" href="#editor-old">Skip to the code editor</a>
+
+<header class="site-header">
+    <div class="brand">
+        <div class="logo" aria-hidden="true">&lt;/&gt;</div>
+        <div>
+            <h1>Java Modernizer</h1>
+            <p class="tagline">Deterministic Java 8 &rarr; 25 refactoring &middot; AST-based &middot; No AI, no external APIs</p>
+        </div>
+    </div>
+    <button type="button" id="theme-toggle" class="btn btn-ghost" aria-label="Toggle colour theme" aria-pressed="false">&#127769; Dark mode</button>
+</header>
+
+<main class="layout">
+
+    <!-- ============================== Settings ============================== -->
+    <section class="panel controls" aria-label="Conversion settings">
+        <div class="control-row">
+            <label class="field" for="target-version">
+                <span class="field-label">Target Java version</span>
+                <select id="target-version" class="select">
+                    <option value="8">Java 8</option>
+                    <option value="11">Java 11</option>
+                    <option value="17">Java 17</option>
+                    <option value="21">Java 21</option>
+                    <option value="22">Java 22</option>
+                    <option value="23">Java 23</option>
+                    <option value="24">Java 24</option>
+                    <option value="25" selected>Java 25</option>
+                </select>
+            </label>
+            <label class="field field-grow" for="example-select">
+                <span class="field-label">Built-in example</span>
+                <select id="example-select" class="select">
+                    <option value="">Choose an old-style example&hellip;</option>
+                    <option value="0">1 &middot; Anonymous classes &amp; diamond operator</option>
+                    <option value="1">2 &middot; Loops, iterators &amp; immutable collections</option>
+                    <option value="2">3 &middot; Data class, switch &amp; instanceof</option>
+                    <option value="3">4 &middot; String joining, formatted() &amp; text blocks</option>
+                    <option value="4">5 &middot; Try-with-resources, multi-catch, var &amp; java.time</option>
+                    <option value="5">6 &middot; Hello World &rarr; compact source file</option>
+                    <option value="6">7 &middot; Console calculator with Scanner</option>
+                    <option value="7">8 &middot; Try/catch and unused variables</option>
+                </select>
+            </label>
+            <div class="field field-actions">
+                <span class="field-label">Run the rules</span>
+                <button type="button" id="convert-btn" class="btn btn-primary">
+                    <span class="btn-spinner" aria-hidden="true"></span>
+                    <span class="btn-label">Convert &rarr;</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="rules-header">
+            <h2>Rules <span id="rules-count" class="muted"></span></h2>
+            <div class="rules-bulk">
+                <button type="button" id="rules-all" class="link-btn">Enable all</button>
+                <span class="sep" aria-hidden="true">&middot;</span>
+                <button type="button" id="rules-none" class="link-btn">Disable all</button>
+            </div>
+        </div>
+        <div id="rules-list" class="rules-grid">
+            <label class="rule" title="Converts anonymous inner classes that implement a single-abstract-method interface into lambda expressions.">
+                <input type="checkbox" class="rule-toggle" value="anonymous-to-lambda" data-min-version="8" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Anonymous class &rarr; lambda</span>
+                    <span class="rule-version">Java 8+</span>
+                </span>
+            </label>
+            <label class="rule" title="Rewrites lambdas that only forward their parameters to one method or constructor as method references.">
+                <input type="checkbox" class="rule-toggle" value="lambda-to-method-reference" data-min-version="8" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Lambda &rarr; method reference</span>
+                    <span class="rule-version">Java 8+</span>
+                </span>
+            </label>
+            <label class="rule" title="Replaces repeated explicit type arguments on the right-hand side of a declaration with &lt;&gt;, when both sides agree.">
+                <input type="checkbox" class="rule-toggle" value="diamond-operator" data-min-version="8" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Diamond operator</span>
+                    <span class="rule-version">Java 8+</span>
+                </span>
+            </label>
+            <label class="rule" title="Converts try/finally blocks that only close() a resource into try-with-resources statements.">
+                <input type="checkbox" class="rule-toggle" value="try-with-resources" data-min-version="8" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Try-with-resources</span>
+                    <span class="rule-version">Java 8+</span>
+                </span>
+            </label>
+            <label class="rule" title="Converts index-based for loops over arrays and Lists into enhanced for-each loops when the index is only used for element access.">
+                <input type="checkbox" class="rule-toggle" value="enhanced-for" data-min-version="8" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Index loop &rarr; enhanced for</span>
+                    <span class="rule-version">Java 8+</span>
+                </span>
+            </label>
+            <label class="rule" title="Replaces manual Iterator while/for loops with enhanced for-each loops, or removeIf(...) for pure removal loops.">
+                <input type="checkbox" class="rule-toggle" value="iterator-for-each" data-min-version="8" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Iterator loop &rarr; for-each / removeIf</span>
+                    <span class="rule-version">Java 8+</span>
+                </span>
+            </label>
+            <label class="rule" title="Replaces Collections.unmodifiableList/Set/Map wrappers and Collections.empty*/singleton* calls with List.of, Set.of, Map.of or Map.ofEntries.">
+                <input type="checkbox" class="rule-toggle" value="collection-factory" data-min-version="9" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Immutable collection factories (List.of / Set.of / Map.of)</span>
+                    <span class="rule-version">Java 9+</span>
+                </span>
+            </label>
+            <label class="rule" title="Rewrites loops that filter and/or transform elements into a collection into stream pipelines with filter, map and collect(Collectors.toList()).">
+                <input type="checkbox" class="rule-toggle" value="stream-pipeline" data-min-version="8" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Filter/map/collect &rarr; Stream API</span>
+                    <span class="rule-version">Java 8+</span>
+                </span>
+            </label>
+            <label class="rule" title="Converts multi-line concatenations of string literals into text blocks with an identical runtime value.">
+                <input type="checkbox" class="rule-toggle" value="text-block" data-min-version="15" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Text blocks</span>
+                    <span class="rule-version">Java 15+</span>
+                </span>
+            </label>
+            <label class="rule" title="Rewrites separator-interleaved concatenations as String.join(...) and literal-led concatenations / String.format(...) as formatted() on Java 15+.">
+                <input type="checkbox" class="rule-toggle" value="string-join-formatted" data-min-version="8" checked>
+                <span class="rule-text">
+                    <span class="rule-name">String.join / formatted()</span>
+                    <span class="rule-version">Java 8+</span>
+                </span>
+            </label>
+            <label class="rule" title="Converts classic switch statements to arrow syntax, and to switch expressions when every group assigns one result variable or returns a value.">
+                <input type="checkbox" class="rule-toggle" value="switch-expression" data-min-version="14" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Switch expression (arrow syntax)</span>
+                    <span class="rule-version">Java 14+</span>
+                </span>
+            </label>
+            <label class="rule" title="Combines instanceof checks with the immediately following cast into a pattern variable.">
+                <input type="checkbox" class="rule-toggle" value="instanceof-pattern" data-min-version="16" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Pattern matching for instanceof</span>
+                    <span class="rule-version">Java 16+</span>
+                </span>
+            </label>
+            <label class="rule" title="Converts immutable data classes with a canonical constructor into records, keeping existing methods.">
+                <input type="checkbox" class="rule-toggle" value="record-class" data-min-version="16" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Data class &rarr; record</span>
+                    <span class="rule-version">Java 16+</span>
+                </span>
+            </label>
+            <label class="rule" title="Merges consecutive catch clauses that have identical bodies and unrelated exception types into one multi-catch clause.">
+                <input type="checkbox" class="rule-toggle" value="multi-catch" data-min-version="8" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Multi-catch</span>
+                    <span class="rule-version">Java 8+</span>
+                </span>
+            </label>
+            <label class="rule" title="Uses 'var' for local variables, try-with-resources variables and for-each variables whose type is obvious.">
+                <input type="checkbox" class="rule-toggle" value="var-local" data-min-version="10" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Local variable type inference (var)</span>
+                    <span class="rule-version">Java 10+</span>
+                </span>
+            </label>
+            <label class="rule" title="Flags legacy Date, Calendar, SimpleDateFormat, TimeZone and java.sql date/time usage and suggests java.time replacements; never rewrites code automatically.">
+                <input type="checkbox" class="rule-toggle" value="java-time" data-min-version="8" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Legacy date/time &rarr; java.time (suggestion)</span>
+                    <span class="rule-version">Java 8+</span>
+                </span>
+            </label>
+
+            <h3 class="rule-group">Java 21+</h3>
+            <label class="rule" title="Replaces list.get(0), list.get(list.size()-1) and list.remove(list.size()-1) with getFirst(), getLast() and removeLast(), and reverse index loops with reversed().">
+                <input type="checkbox" class="rule-toggle" value="sequenced-collections" data-min-version="21" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Sequenced collections (getFirst / getLast / reversed)</span>
+                    <span class="rule-version">Java 21+</span>
+                </span>
+            </label>
+
+            <h3 class="rule-group">Java 22+</h3>
+            <label class="rule" title="Replaces unused catch, for-each, try-with-resources, lambda, local and pattern variables with the unnamed variable '_'.">
+                <input type="checkbox" class="rule-toggle" value="unnamed-variables" data-min-version="22" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Unnamed variables (_)</span>
+                    <span class="rule-version">Java 22+</span>
+                </span>
+            </label>
+
+            <h3 class="rule-group">Java 23+</h3>
+            <label class="rule" title="Converts plain-text Javadoc comments into Markdown doc comments (///); HTML and Javadoc tags are left unchanged with a warning.">
+                <input type="checkbox" class="rule-toggle" value="markdown-doc-comments" data-min-version="23" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Markdown doc comments (///)</span>
+                    <span class="rule-version">Java 23+</span>
+                </span>
+            </label>
+
+            <h3 class="rule-group">Java 25+</h3>
+            <label class="rule" title="Replaces multiple wildcard imports from java.base packages with a single 'import module java.base;' declaration.">
+                <input type="checkbox" class="rule-toggle" value="module-imports" data-min-version="25" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Module imports (import module)</span>
+                    <span class="rule-version">Java 25+</span>
+                </span>
+            </label>
+            <label class="rule" title="Uses the Java 25 java.lang.IO facade: System.out.println/print become IO.println/print and console reads become IO.readln (optionally with a prompt).">
+                <input type="checkbox" class="rule-toggle" value="io-methods" data-min-version="25" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Console I/O (IO.println / IO.readln)</span>
+                    <span class="rule-version">Java 25+</span>
+                </span>
+            </label>
+            <label class="rule" title="Suggests moving static validation/computation helpers out of super(...)/this(...) arguments into the constructor body before the explicit invocation (JEP 513); never rewrites code.">
+                <input type="checkbox" class="rule-toggle" value="flexible-constructor" data-min-version="25" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Flexible constructor bodies (suggestion)</span>
+                    <span class="rule-version">Java 25+</span>
+                </span>
+            </label>
+            <label class="rule" title="Detects ThreadLocal usage and suggests java.lang.ScopedValue (JEP 506); never rewrites code.">
+                <input type="checkbox" class="rule-toggle" value="scoped-value" data-min-version="25" checked>
+                <span class="rule-text">
+                    <span class="rule-name">ThreadLocal &rarr; ScopedValue (suggestion)</span>
+                    <span class="rule-version">Java 25+</span>
+                </span>
+            </label>
+            <label class="rule" title="Removes the class wrapper of a single-file program and turns it into a compact source file with an instance main() (JEP 512).">
+                <input type="checkbox" class="rule-toggle" value="compact-source-file" data-min-version="25" checked>
+                <span class="rule-text">
+                    <span class="rule-name">Compact source file</span>
+                    <span class="rule-version">Java 25+</span>
+                </span>
+            </label>
+        </div>
+        <p class="hint">Rules that need a newer Java version than the selected target are disabled automatically. Nothing is sent to a third party: parsing and rewriting happen on this server.</p>
+    </section>
+
+    <!-- ============================== Project files ============================== -->
+    <section class="panel files-panel" id="files-panel" aria-label="Project files" hidden>
+        <div class="panel-head">
+            <h2><span class="dot dot-new" aria-hidden="true"></span>Project files <span id="files-count" class="muted"></span></h2>
+            <div class="panel-actions">
+                <button type="button" id="files-download-btn" class="btn btn-small">Download all (.zip)</button>
+                <button type="button" id="files-exit-btn" class="btn btn-small btn-ghost">Exit project mode</button>
+            </div>
+        </div>
+        <ul id="files-list" class="files-list"></ul>
+    </section>
+
+    <!-- ============================== Editors ============================== -->
+    <section class="editors" aria-label="Code editors">
+        <div class="panel editor-panel">
+            <div class="panel-head">
+                <h2><span class="dot dot-old" aria-hidden="true"></span>Old Java</h2>
+                <div class="panel-actions">
+                    <span id="old-stats" class="stats" aria-live="off"></span>
+                    <button type="button" id="upload-btn" class="btn btn-small">Upload .java files</button>
+                    <input type="file" id="upload-input" accept=".java,text/x-java-source,text/plain" multiple hidden>
+                    <button type="button" id="clear-btn" class="btn btn-small btn-ghost">Clear</button>
+                </div>
+            </div>
+            <textarea id="editor-old" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Old Java source code"></textarea>
+        </div>
+        <div class="panel editor-panel">
+            <div class="panel-head">
+                <h2><span class="dot dot-new" aria-hidden="true"></span>Modern Java</h2>
+                <div class="panel-actions">
+                    <span id="new-stats" class="stats" aria-live="off"></span>
+                    <button type="button" id="copy-btn" class="btn btn-small">Copy</button>
+                    <button type="button" id="download-btn" class="btn btn-small">Download .java</button>
+                </div>
+            </div>
+            <textarea id="editor-new" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Modernized Java source code"></textarea>
+        </div>
+    </section>
+
+    <!-- ============================== Results ============================== -->
+    <section class="panel results" id="results-panel" aria-label="Conversion results" aria-live="polite">
+        <div class="results-head">
+            <h2>Results</h2>
+            <div id="summary" class="summary"></div>
+        </div>
+        <div id="results-empty" class="empty-state">Run a conversion to see changes, warnings and a before/after diff here.</div>
+
+        <div id="errors-block" class="message-block errors-block" hidden>
+            <h3>Errors</h3>
+            <ul id="errors-list" class="record-list"></ul>
+        </div>
+
+        <div id="results-body" class="results-grid" hidden>
+            <div class="results-col">
+                <div class="message-block">
+                    <h3>Changes</h3>
+                    <ol id="changes-list" class="record-list change-list"></ol>
+                </div>
+                <div id="warnings-block" class="message-block warnings-block" hidden>
+                    <h3>Warnings &amp; suggestions</h3>
+                    <ul id="warnings-list" class="record-list"></ul>
+                </div>
+            </div>
+            <div class="message-block diff-block">
+                <h3>Before / after diff</h3>
+                <div id="diff-view" class="diff-view"></div>
+            </div>
+        </div>
+    </section>
+</main>
+
+<footer class="site-footer">
+    Runs locally on your server &middot; JavaParser AST rules &middot; Max input 100 KB &middot; <a th:href="@{/health}">/health</a>
+</footer>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script th:src="@{/webjars/codemirror/5.62.2/lib/codemirror.js}"></script>
+<script th:src="@{/webjars/codemirror/5.62.2/mode/clike/clike.js}"></script>
+<script th:src="@{/webjars/codemirror/5.62.2/addon/edit/matchbrackets.js}"></script>
+<script th:src="@{/webjars/codemirror/5.62.2/addon/edit/closebrackets.js}"></script>
+<script th:src="@{/webjars/codemirror/5.62.2/addon/selection/active-line.js}"></script>
+<script th:src="@{/webjars/codemirror/5.62.2/addon/comment/comment.js}"></script>
+<script th:src="@{/webjars/codemirror/5.62.2/addon/dialog/dialog.js}"></script>
+<script th:src="@{/webjars/codemirror/5.62.2/addon/search/searchcursor.js}"></script>
+<script th:src="@{/webjars/codemirror/5.62.2/addon/search/search.js}"></script>
+<script th:src="@{/js/zip.js(v=1.2.0)}"></script>
+<script th:src="@{/js/app.js(v=1.2.0)}"></script>
+</body>
+</html>

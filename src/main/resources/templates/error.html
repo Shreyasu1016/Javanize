@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${status} + ' · ' + ${error} + ' · Java Modernizer'">Error · Java Modernizer</title>
+    <link rel="icon" type="image/svg+xml" th:href="@{/favicon.svg}">
+    <link rel="stylesheet" th:href="@{/css/app.css(v=1.0.0)}">
+</head>
+<body class="error-page">
+<main class="error-card">
+    <div class="logo" aria-hidden="true">&lt;/&gt;</div>
+    <p class="error-code" th:text="${status}">500</p>
+    <h1 th:text="${error} ?: 'Something went wrong'">Something went wrong</h1>
+    <p class="error-message" th:text="${message} ?: 'An unexpected error occurred. Please try again.'">An unexpected error occurred.</p>
+    <p class="error-path" th:if="${path != null}" th:text="${path}">/</p>
+    <a class="btn btn-primary" th:href="@{/}">Back to Java Modernizer</a>
+</main>
+</body>
+</html>

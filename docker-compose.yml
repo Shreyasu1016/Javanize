@@ -1,0 +1,24 @@
+services:
+  java-modernizer:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: java-modernizer:1.0.0
+    container_name: java-modernizer
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: 8080
+      JAVA_OPTS: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
+      # Spring Boot relaxed binding: environment variables override application.properties
+      APP_RATE_LIMIT_CAPACITY: "30"
+      APP_RATE_LIMIT_WINDOW_SECONDS: "60"
+      APP_CONVERSION_MAX_INPUT_BYTES: "102400"
+    restart: unless-stopped
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
