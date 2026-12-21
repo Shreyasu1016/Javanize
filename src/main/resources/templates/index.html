@@ -10,7 +10,7 @@
     <link rel="stylesheet" th:href="@{/webjars/codemirror/5.62.2/theme/eclipse.css}">
     <link rel="stylesheet" th:href="@{/webjars/codemirror/5.62.2/theme/darcula.css}">
     <link rel="stylesheet" th:href="@{/webjars/codemirror/5.62.2/addon/dialog/dialog.css}">
-    <link rel="stylesheet" th:href="@{/css/app.css(v=1.2.0)}">
+    <link rel="stylesheet" th:href="@{/css/app.css(v=1.3.0)}">
     <script>
         // Apply the saved theme before first paint so the page never flashes the wrong colours.
         (function () {
@@ -70,6 +70,7 @@
                     <option value="5">6 &middot; Hello World &rarr; compact source file</option>
                     <option value="6">7 &middot; Console calculator with Scanner</option>
                     <option value="7">8 &middot; Try/catch and unused variables</option>
+                    <option value="8">9 &middot; Kitchen-sink legacy app (all rules)</option>
                 </select>
             </label>
             <div class="field field-actions">
@@ -81,6 +82,49 @@
             </div>
         </div>
 
+    </section>
+
+    <!-- ============================== Project files ============================== -->
+    <section class="panel files-panel" id="files-panel" aria-label="Project files" hidden>
+        <div class="panel-head">
+            <h2><span class="dot dot-new" aria-hidden="true"></span>Project files <span id="files-count" class="muted"></span></h2>
+            <div class="panel-actions">
+                <button type="button" id="files-download-btn" class="btn btn-small">Download all (.zip)</button>
+                <button type="button" id="files-exit-btn" class="btn btn-small btn-ghost">Exit project mode</button>
+            </div>
+        </div>
+        <ul id="files-list" class="files-list"></ul>
+    </section>
+
+    <!-- ============================== Editors ============================== -->
+    <section class="editors" aria-label="Code editors">
+        <div class="panel editor-panel">
+            <div class="panel-head">
+                <h2><span class="dot dot-old" aria-hidden="true"></span>Old Java</h2>
+                <div class="panel-actions">
+                    <span id="old-stats" class="stats" aria-live="off"></span>
+                    <button type="button" id="upload-btn" class="btn btn-small">Upload .java files</button>
+                    <input type="file" id="upload-input" accept=".java,text/x-java-source,text/plain" multiple hidden>
+                    <button type="button" id="clear-btn" class="btn btn-small btn-ghost">Clear</button>
+                </div>
+            </div>
+            <textarea id="editor-old" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Old Java source code"></textarea>
+        </div>
+        <div class="panel editor-panel">
+            <div class="panel-head">
+                <h2><span class="dot dot-new" aria-hidden="true"></span>Modern Java</h2>
+                <div class="panel-actions">
+                    <span id="new-stats" class="stats" aria-live="off"></span>
+                    <button type="button" id="copy-btn" class="btn btn-small">Copy</button>
+                    <button type="button" id="download-btn" class="btn btn-small">Download .java</button>
+                </div>
+            </div>
+            <textarea id="editor-new" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Modernized Java source code"></textarea>
+        </div>
+    </section>
+
+    <!-- ============================== Rules ============================== -->
+    <section class="panel rules-panel" aria-label="Conversion rules">
         <div class="rules-header">
             <h2>Rules <span id="rules-count" class="muted"></span></h2>
             <div class="rules-bulk">
@@ -270,45 +314,6 @@
         <p class="hint">Rules that need a newer Java version than the selected target are disabled automatically. Nothing is sent to a third party: parsing and rewriting happen on this server.</p>
     </section>
 
-    <!-- ============================== Project files ============================== -->
-    <section class="panel files-panel" id="files-panel" aria-label="Project files" hidden>
-        <div class="panel-head">
-            <h2><span class="dot dot-new" aria-hidden="true"></span>Project files <span id="files-count" class="muted"></span></h2>
-            <div class="panel-actions">
-                <button type="button" id="files-download-btn" class="btn btn-small">Download all (.zip)</button>
-                <button type="button" id="files-exit-btn" class="btn btn-small btn-ghost">Exit project mode</button>
-            </div>
-        </div>
-        <ul id="files-list" class="files-list"></ul>
-    </section>
-
-    <!-- ============================== Editors ============================== -->
-    <section class="editors" aria-label="Code editors">
-        <div class="panel editor-panel">
-            <div class="panel-head">
-                <h2><span class="dot dot-old" aria-hidden="true"></span>Old Java</h2>
-                <div class="panel-actions">
-                    <span id="old-stats" class="stats" aria-live="off"></span>
-                    <button type="button" id="upload-btn" class="btn btn-small">Upload .java files</button>
-                    <input type="file" id="upload-input" accept=".java,text/x-java-source,text/plain" multiple hidden>
-                    <button type="button" id="clear-btn" class="btn btn-small btn-ghost">Clear</button>
-                </div>
-            </div>
-            <textarea id="editor-old" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Old Java source code"></textarea>
-        </div>
-        <div class="panel editor-panel">
-            <div class="panel-head">
-                <h2><span class="dot dot-new" aria-hidden="true"></span>Modern Java</h2>
-                <div class="panel-actions">
-                    <span id="new-stats" class="stats" aria-live="off"></span>
-                    <button type="button" id="copy-btn" class="btn btn-small">Copy</button>
-                    <button type="button" id="download-btn" class="btn btn-small">Download .java</button>
-                </div>
-            </div>
-            <textarea id="editor-new" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Modernized Java source code"></textarea>
-        </div>
-    </section>
-
     <!-- ============================== Results ============================== -->
     <section class="panel results" id="results-panel" aria-label="Conversion results" aria-live="polite">
         <div class="results-head">
@@ -356,7 +361,7 @@
 <script th:src="@{/webjars/codemirror/5.62.2/addon/dialog/dialog.js}"></script>
 <script th:src="@{/webjars/codemirror/5.62.2/addon/search/searchcursor.js}"></script>
 <script th:src="@{/webjars/codemirror/5.62.2/addon/search/search.js}"></script>
-<script th:src="@{/js/zip.js(v=1.2.0)}"></script>
-<script th:src="@{/js/app.js(v=1.2.0)}"></script>
+<script th:src="@{/js/zip.js(v=1.3.0)}"></script>
+<script th:src="@{/js/app.js(v=1.3.0)}"></script>
 </body>
 </html>

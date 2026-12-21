@@ -45,6 +45,18 @@ public class TransformationEngine {
 
     public ConversionOutcome convert(String source, int targetVersion, Set<String> enabledRuleIds) {
         ParseResult<CompilationUnit> parsed = parse(source);
+        boolean wrappedSnippet = false;
+        if (!parsed.isSuccessful() || parsed.getResult().isEmpty()) {
+            for (String candidate : wrapFragment(source)) {
+                ParseResult<CompilationUnit> retry = parse(candidate);
+                if (retry.isSuccessful() && retry.getResult().isPresent()) {
+                    source = candidate;
+                    parsed = retry;
+                    wrappedSnippet = true;
+                    break;
+                }
+            }
+        }
         if (!parsed.isSuccessful() || parsed.getResult().isEmpty()) {
             return ConversionOutcome.failure(toErrors(parsed));
         }
@@ -90,10 +102,49 @@ public class TransformationEngine {
         List<ChangeRecord> changes = new ArrayList<>(context.changes());
         changes.sort(Comparator.comparingInt(ChangeRecord::line));
         List<WarningRecord> warnings = new ArrayList<>(context.warnings());
+        if (wrappedSnippet) {
+            warnings.add(new WarningRecord("snippet-wrap", "Snippet wrapping", 0,
+                    "The input was not a complete compilation unit, so it was wrapped in "
+                            + "'class __Snippet__' to make it parseable. Remove the wrapper "
+                            + "from the output if you only needed the inner declarations."));
+        }
         warnings.sort(Comparator.comparingInt(WarningRecord::line));
 
         String converted = modified ? lastGoodSource : source;
         return new ConversionOutcome(converted, List.copyOf(changes), List.copyOf(warnings), List.of());
+    }
+
+    /**
+     * Best-effort wrappers for pasted fragments that are not a complete
+     * compilation unit. Leading {@code package}/{@code import} lines stay
+     * outside the synthetic class; the remainder is tried first as class
+     * members, then as statements inside a synthetic method.
+     */
+    private List<String> wrapFragment(String source) {
+        String[] lines = source.split("\\R", -1);
+        int i = 0;
+        StringBuilder prefix = new StringBuilder();
+        while (i < lines.length) {
+            String trimmed = lines[i].trim();
+            if (trimmed.isEmpty() || trimmed.startsWith("package ") || trimmed.startsWith("import ")) {
+                prefix.append(lines[i]).append('\n');
+                i++;
+            } else {
+                break;
+            }
+        }
+        StringBuilder body = new StringBuilder();
+        for (int j = i; j < lines.length; j++) {
+            body.append(lines[j]).append('\n');
+        }
+        if (body.toString().isBlank()) {
+            return List.of();
+        }
+        String head = prefix.toString();
+        String fragment = body.toString();
+        return List.of(
+                head + "class __Snippet__ {\n" + fragment + "}\n",
+                head + "class __Snippet__ {\n    void __snippet() {\n" + fragment + "    }\n}\n");
     }
 
     private RuleContext rollback(String lastGoodSource, int targetVersion, RuleContext failedContext,

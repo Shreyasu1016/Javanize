@@ -28,9 +28,15 @@ import com.github.javaparser.ast.expr.SuperExpr;
 import com.github.javaparser.ast.expr.TextBlockLiteralExpr;
 import com.github.javaparser.ast.expr.ThisExpr;
 import com.github.javaparser.ast.expr.UnaryExpr;
+import com.github.javaparser.ast.body.MethodDeclaration;
+import com.github.javaparser.ast.body.VariableDeclarator;
+import com.github.javaparser.ast.expr.VariableDeclarationExpr;
 import com.github.javaparser.ast.stmt.BlockStmt;
 import com.github.javaparser.ast.stmt.ExpressionStmt;
+import com.github.javaparser.ast.stmt.ForEachStmt;
+import com.github.javaparser.ast.stmt.ForStmt;
 import com.github.javaparser.ast.stmt.Statement;
+import com.github.javaparser.ast.stmt.TryStmt;
 import com.github.javaparser.ast.type.ArrayType;
 import com.github.javaparser.ast.type.PrimitiveType;
 import com.github.javaparser.ast.type.Type;
@@ -39,7 +45,9 @@ import com.javamodernizer.engine.Rule;
 import com.javamodernizer.engine.RuleContext;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Rule - console output and input are expressed with the {@code java.lang.IO}
@@ -59,6 +67,20 @@ import java.util.Optional;
  * {@code IO.println(Object)} print different text).
  */
 public class IoMethodsRule implements Rule {
+
+    /**
+     * Methods that always produce a {@code String} when invoked on a
+     * {@code String} receiver (or statically on {@code String}). Used only
+     * when the method is not declared in the same file.
+     */
+    private static final Set<String> STRING_RESULT_METHODS = Set.of(
+            "formatted", "strip", "trim", "toLowerCase", "toUpperCase", "substring",
+            "subSequence", "concat", "replace", "replaceAll", "repeat", "indent",
+            "translateEscapes", "join", "valueOf", "copyValueOf");
+
+    private static final Set<String> FACTORY_METHODS = Set.of("of", "copyOf", "asList");
+
+    private static final Set<String> FACTORY_SCOPES = Set.of("List", "Set", "Collection", "Arrays");
 
     @Override
     public String id() {
@@ -256,7 +278,174 @@ public class IoMethodsRule implements Rule {
             Optional<Type> type = AstUtils.resolveVariableType(name, name.getNameAsString());
             return type.isPresent() && !isCharArray(type.get());
         }
+        if (argument instanceof MethodCallExpr call) {
+            return isProvablyNotCharArrayCall(call);
+        }
+        if (argument instanceof FieldAccessExpr field
+                && (field.getScope().isThisExpr() || field.getScope().isSuperExpr())) {
+            Optional<Type> type = AstUtils.resolveVariableType(field, field.getNameAsString());
+            return type.isPresent() && !isCharArray(type.get());
+        }
         return false;
+    }
+
+    /**
+     * A method call is safe when every same-name, same-arity method declared in
+     * this file returns a non-{@code char[]} type, or — when the method is not
+     * declared here — when it is a well-known {@code String} producer invoked
+     * on a provably {@code String} receiver. {@code toString()} always returns
+     * {@code String} regardless of receiver.
+     */
+    private boolean isProvablyNotCharArrayCall(MethodCallExpr call) {
+        String name = call.getNameAsString();
+        List<MethodDeclaration> matches = declaredMethods(call);
+        if (!matches.isEmpty()) {
+            return matches.stream().allMatch(m -> !isCharArray(m.getType()));
+        }
+        if (name.equals("toString")) {
+            return true;
+        }
+        return STRING_RESULT_METHODS.contains(name)
+                && call.getScope().map(this::isProvablyString).orElse(false);
+    }
+
+    /** Same-name, same-arity methods declared anywhere in this compilation unit. */
+    private List<MethodDeclaration> declaredMethods(MethodCallExpr call) {
+        CompilationUnit cu = call.findAncestor(CompilationUnit.class).orElse(null);
+        if (cu == null) {
+            return List.of();
+        }
+        return cu.findAll(MethodDeclaration.class).stream()
+                .filter(m -> m.getNameAsString().equals(call.getNameAsString())
+                        && m.getParameters().size() == call.getArguments().size())
+                .toList();
+    }
+
+    /** True when the expression is provably of type {@code String}. */
+    private boolean isProvablyString(Expression expression) {
+        if (expression instanceof StringLiteralExpr || expression instanceof TextBlockLiteralExpr) {
+            return true;
+        }
+        if (expression instanceof NameExpr name) {
+            if (name.getNameAsString().equals("String")) {
+                return true;
+            }
+            Optional<Type> type = AstUtils.resolveVariableType(name, name.getNameAsString());
+            if (type.isEmpty()) {
+                return false;
+            }
+            if (AstUtils.isStringType(type.get())) {
+                return true;
+            }
+            return type.get().isVarType() && isStringVar(name);
+        }
+        if (expression instanceof MethodCallExpr call) {
+            List<MethodDeclaration> matches = declaredMethods(call);
+            if (!matches.isEmpty()) {
+                return matches.stream().allMatch(m -> AstUtils.isStringType(m.getType()));
+            }
+            String name = call.getNameAsString();
+            if (name.equals("toString")) {
+                return true;
+            }
+            return STRING_RESULT_METHODS.contains(name)
+                    && call.getScope().map(this::isProvablyString).orElse(false);
+        }
+        if (expression instanceof FieldAccessExpr field
+                && (field.getScope().isThisExpr() || field.getScope().isSuperExpr())) {
+            return AstUtils.resolveVariableType(field, field.getNameAsString())
+                    .map(AstUtils::isStringType)
+                    .orElse(false);
+        }
+        return false;
+    }
+
+    /**
+     * For a {@code var} local, proves String-ness from the initializer
+     * expression (or, for a for-each variable, the iterable's element type).
+     */
+    private boolean isStringVar(NameExpr name) {
+        Node child = name;
+        Node current = name.getParentNode().orElse(null);
+        while (current != null) {
+            if (current instanceof BlockStmt block) {
+                for (Statement st : block.getStatements()) {
+                    if (st == child) {
+                        break;
+                    }
+                    Optional<Expression> init = varInitializerIn(st, name.getNameAsString());
+                    if (init.isPresent()) {
+                        return isProvablyString(init.get());
+                    }
+                }
+            } else if (current instanceof ForStmt forStmt) {
+                for (Expression e : forStmt.getInitialization()) {
+                    Optional<Expression> init = varInitializerIn(e, name.getNameAsString());
+                    if (init.isPresent()) {
+                        return isProvablyString(init.get());
+                    }
+                }
+            } else if (current instanceof TryStmt tryStmt) {
+                for (Expression e : tryStmt.getResources()) {
+                    Optional<Expression> init = varInitializerIn(e, name.getNameAsString());
+                    if (init.isPresent()) {
+                        return isProvablyString(init.get());
+                    }
+                }
+            } else if (current instanceof ForEachStmt forEach
+                    && AstUtils.declares(forEach.getVariable(), name.getNameAsString())) {
+                return isStringIterable(forEach.getIterable());
+            }
+            child = current;
+            current = current.getParentNode().orElse(null);
+        }
+        return false;
+    }
+
+    /** True when iterating {@code iterable} yields String elements. */
+    private boolean isStringIterable(Expression iterable) {
+        if (iterable instanceof NameExpr it) {
+            Optional<Type> iterableType = AstUtils.resolveVariableType(it, it.getNameAsString());
+            return iterableType.flatMap(AstUtils::iterableElementType)
+                    .map(AstUtils::isStringType)
+                    .orElse(false);
+        }
+        // List.of("a", ...), Set.of(...), Arrays.asList(...) etc.: the element
+        // type is String when every argument is provably a String.
+        if (iterable instanceof MethodCallExpr call
+                && FACTORY_METHODS.contains(call.getNameAsString())
+                && !call.getArguments().isEmpty()) {
+            boolean knownFactory = call.getScope()
+                    .map(IoMethodsRule::scopeSimpleName)
+                    .map(FACTORY_SCOPES::contains)
+                    .orElse(false);
+            return knownFactory && call.getArguments().stream().allMatch(this::isProvablyString);
+        }
+        return false;
+    }
+
+    /** Rightmost segment of a scope: {@code List} for both {@code List} and {@code java.util.List}. */
+    private static String scopeSimpleName(Expression scope) {
+        if (scope instanceof NameExpr name) {
+            return name.getNameAsString();
+        }
+        if (scope instanceof FieldAccessExpr field) {
+            return field.getNameAsString();
+        }
+        return "";
+    }
+
+    private Optional<Expression> varInitializerIn(Node node, String name) {
+        if (node instanceof VariableDeclarationExpr vde) {
+            return vde.getVariables().stream()
+                    .filter(v -> v.getNameAsString().equals(name))
+                    .findFirst()
+                    .flatMap(VariableDeclarator::getInitializer);
+        }
+        if (node instanceof ExpressionStmt es) {
+            return varInitializerIn(es.getExpression(), name);
+        }
+        return Optional.empty();
     }
 
     private boolean isCharArray(Type type) {

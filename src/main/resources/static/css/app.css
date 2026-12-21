@@ -389,6 +389,10 @@ button, select, input, textarea {
     color: var(--muted);
 }
 
+.rules-panel .rules-header {
+    margin-top: 0;
+}
+
 .rules-header {
     display: flex;
     align-items: center;
